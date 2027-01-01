@@ -1,4 +1,20 @@
 extends Node
+
+# Mirrors of the C-registered PhosWorld2D constants (AI_AGENT_BRIEF §5).
+# Local copies on purpose: exported builds may lack the editor class cache,
+# so scripts must not reference the extension class name at compile time.
+const SHAPE_CIRCLE := 0
+const SHAPE_BOX := 1
+const SHAPE_CAPSULE := 2
+const ANIM_NONE := 0
+const ANIM_FLICKER := 1
+const ANIM_PULSE := 2
+const ANIM_NEON := 3
+const ANIM_SWEEP := 4
+const TONEMAP_ACES := 0
+const TONEMAP_AGX := 1
+const TONEMAP_REINHARD := 2
+const TONEMAP_LINEAR := 3
 ## Phos2D stress test — three presets, switchable live with keys 1 / 2 / 3:
 ##   1: built-in dungeon, 11 hero lights (mode=0)
 ##   2: built-in dungeon + 2000 bouncing sparks (mode=1)
@@ -6,7 +22,7 @@ extends Node
 ##      all placed from GDScript through the public API.
 ## For automation (tools/bench.sh) set PHOS_STRESS_PRESET=1|2|3.
 
-@onready var world: PhosWorld2D = $PhosWorld2D
+@onready var world = $PhosWorld2D
 @onready var label: Label = $HUD/PresetLabel
 
 var _t: float = 0.0
@@ -44,10 +60,10 @@ func apply_preset(p: int) -> void:
 func apply_max_stress() -> void:
 	world.clear_scene()
 	# Room shell (static).
-	world.add_occluder(256, 6, 256, 6, PhosWorld2D.SHAPE_BOX, 0, 0, 0, 0, true)
-	world.add_occluder(256, 282, 256, 6, PhosWorld2D.SHAPE_BOX, 0, 0, 0, 0, true)
-	world.add_occluder(6, 144, 6, 144, PhosWorld2D.SHAPE_BOX, 0, 0, 0, 0, true)
-	world.add_occluder(506, 144, 6, 144, PhosWorld2D.SHAPE_BOX, 0, 0, 0, 0, true)
+	world.add_occluder(256, 6, 256, 6, SHAPE_BOX, 0, 0, 0, 0, true)
+	world.add_occluder(256, 282, 256, 6, SHAPE_BOX, 0, 0, 0, 0, true)
+	world.add_occluder(6, 144, 6, 144, SHAPE_BOX, 0, 0, 0, 0, true)
+	world.add_occluder(506, 144, 6, 144, SHAPE_BOX, 0, 0, 0, 0, true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12345
 	# 256 dynamic spinning occluders.
@@ -62,7 +78,7 @@ func apply_max_stress() -> void:
 		for gx in range(8):
 			var c := Color.from_hsv(float(gx + gy * 8) / 64.0, 0.85, 1.0)
 			var anim := (gx + gy) % 5
-			var cone := 0.45 if anim == PhosWorld2D.ANIM_SWEEP else 0.0
+			var cone := 0.45 if anim == ANIM_SWEEP else 0.0
 			world.add_hero_light(32 + gx * 64, 24 + gy * 33, 190, 3.5,
 				c.r * 1.6, c.g * 1.6, c.b * 1.6, float(gx), cone, anim)
 	# 2000 moving sparks.

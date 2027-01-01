@@ -11,7 +11,7 @@ python3 "$ROOT/tools/compile_shaders.py"
 
 "$CC" -std=c23 -O3 -flto=thin -fPIC -shared -fvisibility=hidden \
     -I"$ROOT/src" -I"$ROOT/third_party" \
-    "$ROOT/src/phos_unity.c" \
+    "$ROOT/src/phos_unity.c" -lm \
     -o "$ROOT/addons/phos2d/bin/libphos2d.android.arm64.so"
 
 echo "[OK] Built $ROOT/addons/phos2d/bin/libphos2d.android.arm64.so"

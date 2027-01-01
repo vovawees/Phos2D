@@ -11,7 +11,7 @@ extends Node
 ## PHOS_SHOT_VIEW=<0..9>, PHOS_SHOT_TONEMAP=<0..3>,
 ## PHOS_GI_ENABLED/PHOS_POLAR_ENABLED/PHOS_DIRECT_ENABLED=0|1 (ablation).
 
-@onready var world: PhosWorld2D = $PhosWorld2D
+@onready var world = $PhosWorld2D
 @onready var preview: TextureRect = $TextureRect
 
 var cam := Vector2(256.0, 144.0)
@@ -107,7 +107,7 @@ func _process(delta: float) -> void:
 
 	var vp := get_viewport().get_visible_rect().size
 	var uv := preview.get_local_mouse_position() / vp
-	var s0 := world.get_s0()
+	var s0: float = world.get_s0()  # explicit: world is untyped (export-safe)
 	world.set_cursor_world(cam.x + (uv.x - 0.5) * 512.0 * s0, cam.y + (uv.y - 0.5) * 288.0 * s0)
 
 	_set_p("u_mode",             _vm_to_shader(world.view_mode))
