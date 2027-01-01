@@ -1,0 +1,62 @@
+# Godot 4.x
+.godot/
+*.import
+*.uid
+override.cfg
+export_presets.cfg
+exports/
+
+# Собранные бинарники плагина (класть в Releases / CI, не в git)
+bin/
+addons/phos2d/bin/
+*.so
+*.dll
+*.dylib
+*.a
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.obj
+*.o
+
+# Сгенерированные файлы сборки (пересоздаются скриптами)
+src/generated/
+addons/phos2d/src/generated/
+build/out/
+build/cmake-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+
+# Дампы ABI Godot (огромные, генерируются командой --dump-*)
+third_party/extension_api.json
+third_party/gdextension_interface.h
+addons/phos2d/third_party/extension_api.json
+addons/phos2d/third_party/gdextension_interface.h
+
+# Python / кэш
+__pycache__/
+*.py[cod]
+.venv/
+
+# Логи, профилировщики, временные файлы
+*.log
+*.csv
+*.rdc
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Phos2D optimisation-series backups / release packaging output
+.phos_bak_*/
+dist/
+release/

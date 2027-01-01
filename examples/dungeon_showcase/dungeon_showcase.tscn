@@ -1,0 +1,29 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://examples/dungeon_showcase/dungeon_showcase.gd" id="1"]
+
+[node name="DungeonShowcase" type="Node"]
+script = ExtResource("1")
+
+[node name="PhosWorld2D" type="PhosWorld2D" parent="."]
+
+[node name="TextureRect" type="TextureRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Hints" type="Label" parent="HUD"]
+offset_left = 12.0
+offset_top = 10.0
+offset_right = 900.0
+offset_bottom = 90.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.85)
+theme_override_font_sizes/font_size = 14
+text = "Phos2D — dungeon showcase
+1–0 views · T tonemap · [ ] exposure · F1 GI · F2 Polar · F3 Direct · F4 1-tap · F5 flat · F6 GI-interleave · SPACE pause · WASD + wheel camera · mouse moves hero light 0"
+autowrap_mode = 2

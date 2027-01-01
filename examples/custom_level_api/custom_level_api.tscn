@@ -1,0 +1,19 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://examples/custom_level_api/custom_level_api.gd" id="1"]
+[ext_resource type="Script" path="res://addons/phos2d/phos_view.gd" id="2"]
+
+[node name="CustomLevelApi" type="Node"]
+script = ExtResource("1")
+
+[node name="PhosWorld2D" type="PhosWorld2D" parent="."]
+
+[node name="PhosView" type="TextureRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+script = ExtResource("2")
+world = NodePath("../PhosWorld2D")

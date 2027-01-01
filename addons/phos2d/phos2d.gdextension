@@ -1,0 +1,14 @@
+[configuration]
+
+entry_symbol = "phos_gdextension_init"
+compatibility_minimum = "4.8"
+reloadable = false
+
+[libraries]
+
+linux.debug.x86_64 = "res://addons/phos2d/bin/libphos2d.linux.x86_64.so"
+linux.release.x86_64 = "res://addons/phos2d/bin/libphos2d.linux.x86_64.so"
+windows.debug.x86_64 = "res://addons/phos2d/bin/phos2d.windows.x86_64.dll"
+windows.release.x86_64 = "res://addons/phos2d/bin/phos2d.windows.x86_64.dll"
+android.debug.arm64 = "res://addons/phos2d/bin/libphos2d.android.arm64.so"
+android.release.arm64 = "res://addons/phos2d/bin/libphos2d.android.arm64.so"
