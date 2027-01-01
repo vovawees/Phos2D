@@ -100,9 +100,9 @@ for b in "$STAGE/addons/phos2d/bin/"*; do printf -- "- \`addons/phos2d/bin/%s\`\
 cat >> "$STAGE/INSTALL.md" <<'EOF'
 
 Platforms without a prebuilt binary above: build from source
-(`build/build_linux.sh`, `build/build_windows.sh`, `build/build_android.sh`)
-or via GitHub Actions artifacts. See the repository README ("Build from
-Source") and `AI_AGENT_BRIEF.md` for the full architecture/API reference.
+(`build/build_linux.sh`, `build/build_windows.sh`, `build/build_android.sh`).
+See the repository README ("Build from Source") and `AI_AGENT_BRIEF.md`
+for the full architecture/API reference.
 
 License: MIT-0 (`addons/phos2d/LICENSE`).
 EOF
