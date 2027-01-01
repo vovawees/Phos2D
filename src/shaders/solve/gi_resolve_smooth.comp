@@ -1,0 +1,53 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/phos_types.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_rc0;
+layout(set = 0, binding = 1) uniform sampler2D u_sdf_gi;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D u_gi_out;
+
+shared vec3  s_irr[10][10];
+shared float s_sw[10][10];
+
+vec3 read_probe(ivec2 p) {
+    vec2 pt = vec2(p) + 0.5, inv = vec2(1.0 / 256.0, 1.0 / 144.0);
+    return 0.25 * (texture(u_rc0, pt * inv).rgb
+                 + texture(u_rc0, (vec2(128.0, 0.0) + pt) * inv).rgb
+                 + texture(u_rc0, (vec2(0.0, 72.0) + pt) * inv).rgb
+                 + texture(u_rc0, (vec2(128.0, 72.0) + pt) * inv).rgb);
+}
+
+void main() {
+    uint tid = gl_LocalInvocationIndex;
+    ivec2 base = ivec2(gl_WorkGroupID.xy) * 8;
+
+    for (uint i = tid; i < 100u; i += 64u) {
+        int lx = int(i % 10u);
+        int ly = int(i / 10u);
+        ivec2 q = clamp(base + ivec2(lx - 1, ly - 1), ivec2(0), ivec2(127, 71));
+        float d = fma(texture(u_sdf_gi, (vec2(q) + 0.5) * vec2(1.0 / 128.0, 1.0 / 72.0)).r, 160.0, -32.0);
+        s_irr[ly][lx] = read_probe(q);
+        s_sw[ly][lx]  = max(smoothstep(-0.5, 0.5, d), 0.001);
+    }
+    barrier();
+
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= 128 || gid.y >= 72) return;
+
+    int tx = int(gl_LocalInvocationID.x);
+    int ty = int(gl_LocalInvocationID.y);
+    const mediump float kw[3] = float[](0.25, 0.5, 0.25);
+    mediump vec3 acc = vec3(0.0);
+    mediump float wsum = 0.0;
+    for (int oy = 0; oy < 3; ++oy) {
+        float wy = kw[oy];
+        for (int ox = 0; ox < 3; ++ox) {
+            float w = kw[ox] * wy * s_sw[ty + oy][tx + ox];
+            acc += s_irr[ty + oy][tx + ox] * w;
+            wsum += w;
+        }
+    }
+    imageStore(u_gi_out, gid, vec4(acc / max(wsum, 1e-4), 1.0));
+}

@@ -1,0 +1,16 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_sdf_stat;
+layout(set = 0, binding = 1) uniform sampler2D u_sdf_dyn;
+layout(set = 0, binding = 2) uniform sampler2D u_sdf_gls;
+layout(set = 0, binding = 3, rg16) uniform writeonly image2D u_sdf_view; /* 960x540 */
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= 960 || gid.y >= 540) return;
+    float o = min(texelFetch(u_sdf_stat, gid, 0).r, texelFetch(u_sdf_dyn, gid, 0).r);
+    float g = texelFetch(u_sdf_gls, gid, 0).r;
+    imageStore(u_sdf_view, gid, vec4(o, g, 0.0, 1.0));
+}

@@ -1,0 +1,83 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/phos_types.glsl"
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_sdf_stat;
+layout(set = 0, binding = 1) uniform sampler2D u_sdf_dyn;
+layout(set = 0, binding = 2) uniform sampler2D u_sdf_emit;
+layout(set = 0, binding = 3, rg8) uniform writeonly image2D u_sdf_gi; /* 256x144: .r=occ, .g=emit (73.7 KB!) */
+
+const int HALO = 10;
+const int TW   = 16 + HALO * 2; /* 36 */
+
+shared float s_seed[TW * TW];   /* 1296 floats (5.2 KB) */
+shared float s_h[TW * 16];      /*  576 floats (2.3 KB) */
+
+void main() {
+    uint tid = gl_LocalInvocationIndex;
+    ivec2 base = ivec2(gl_WorkGroupID.xy) * 16;
+
+    /* Load 36x36 halo tile of conservative emitter seeds (d_e_gi <= 0.75) */
+    for (uint i = tid; i < uint(TW * TW); i += 256u) {
+        int lx = int(i % uint(TW));
+        int ly = int(i / uint(TW));
+        ivec2 g = base + ivec2(lx - HALO, ly - HALO);
+        float is_empty = 1.0;
+        if (g.x >= 0 && g.y >= 0 && g.x < 256 && g.y < 144) {
+            float d_e_gi = fma(texelFetch(u_sdf_emit, g, 0).r, 80.0, -16.0);
+            if (d_e_gi <= 0.75) is_empty = 0.0;
+        }
+        s_seed[i] = is_empty;
+    }
+    barrier();
+
+    /* Separable exact squared-Euclidean pass 1: horizontal min dx^2 for central 16 cols */
+    for (uint i = tid; i < uint(TW * 16); i += 256u) {
+        int ox = int(i & 15u);
+        int ly = int(i >> 4);
+        int row = ly * TW;
+        int cx = ox + HALO;
+        float best = 1000.0;
+        if (s_seed[row + cx] == 0.0) {
+            best = 0.0;
+        } else {
+            for (int dx = 1; dx <= HALO; ++dx) {
+                if (s_seed[row + cx - dx] == 0.0 || s_seed[row + cx + dx] == 0.0) {
+                    best = float(dx * dx);
+                    break;
+                }
+            }
+        }
+        s_h[i] = best;
+    }
+    barrier();
+
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= 256 || gid.y >= 144) return;
+
+    float d_e_raw = fma(texelFetch(u_sdf_emit, gid, 0).r, 80.0, -16.0);
+    float d_e_gi;
+    if (d_e_raw <= 1.5) {
+        d_e_gi = d_e_raw;
+    } else {
+        /* Separable exact squared-Euclidean pass 2: vertical min (dx^2 + dy^2) */
+        int tx = int(gl_LocalInvocationID.x);
+        int ty = int(gl_LocalInvocationID.y);
+        float best = 100.0; /* cap at 10 GI-px (= 20 wpx) */
+        for (int dy = -HALO; dy <= HALO; ++dy) {
+            float d2 = s_h[uint((ty + HALO + dy) * 16 + tx)] + float(dy * dy);
+            best = min(best, d2);
+        }
+        /* Conservative -0.25 GI-px offset -> zero overshoot past thin sparks! */
+        d_e_gi = clamp(sqrt(best) - 0.25, 0.75, 10.0);
+    }
+
+    vec2 uv = (vec2(gid) + 0.5) * vec2(1.0 / 256.0, 1.0 / 144.0);
+    float d_o_gi = min(phos_sdf_decode(texture(u_sdf_stat, uv).r),
+                       phos_sdf_decode(texture(u_sdf_dyn,  uv).r)) * 0.5;
+    float enc_o = clamp((d_o_gi + 16.0) * (1.0 / 80.0), 0.0, 1.0);
+    float enc_e = clamp((d_e_gi + 16.0) * (1.0 / 80.0), 0.0, 1.0);
+    imageStore(u_sdf_gi, gid, vec4(enc_o, enc_e, 0.0, 1.0));
+}

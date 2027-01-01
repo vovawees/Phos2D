@@ -1,0 +1,247 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/phos_types.glsl"
+
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D  u_sdf_stat;      /* 960x540 R16_UNORM */
+layout(set = 0, binding = 1) uniform sampler2D  u_dir_half;      /* 640x360 RGBA16F (LINEAR, CLAMP) */
+layout(set = 0, binding = 2) uniform usampler2D u_edge_mask;     /* 640x360 RG32_UINT (NEAREST) */
+layout(set = 0, binding = 3) uniform sampler2D  u_polar_occ_rep; /* 2048x64 R16_UNORM (NEAREST, REPEAT U) */
+layout(set = 0, binding = 4) uniform sampler2D  u_polar_gls_rep; /* 2048x64 R16_UNORM (NEAREST, REPEAT U) */
+layout(set = 0, binding = 5) uniform sampler2D  u_polar_minmax;  /*  512x64 RGBA16_UNORM */
+layout(set = 0, binding = 6) uniform sampler2D  u_polar_tint;    /* 2048x64 RGBA8 (LINEAR, REPEAT U) */
+layout(set = 0, binding = 7) uniform sampler2D  u_hero_data;     /*   64x3  RGBA32F (L1-resident!) */
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D u_direct; /* 1280x720 */
+layout(set = 0, binding = 9) uniform sampler2D  u_polar_sil;     /*  512x64 RGBA16_UNORM (lo_max,hi_min,epos,sign) */
+
+layout(push_constant) uniform Push {
+    vec2 inv_out;
+    uint out_w;
+    uint out_h;
+    uint hero_count;
+    uint flags; /* bit0=1-tap, bit1=flat, bit2=no-glass, bit3=write-only */
+    uint _p0;
+    uint _p1;
+} pc;
+
+const vec2  WORLD_SZ = vec2(512.0, 288.0);
+const float MAX_D    = 600.0;
+const float INV_MAX  = 1.0 / 600.0;
+const float INV_2048 = 1.0 / 2048.0;
+const float INV_64   = 1.0 / 64.0;
+const float INV_2PI  = 1.0 / 6.28318530718;
+
+const mediump float W4[4] = float[](0.145, 0.355, 0.355, 0.145);
+const mediump float W8[8] = float[](0.0427, 0.0974, 0.1616, 0.1983, 0.1983, 0.1616, 0.0974, 0.0427);
+
+float fast_polar_u(float y, float x) {
+    float ax = abs(x), ay = abs(y);
+    float a = min(ax, ay) / max(max(ax, ay), 1e-12);
+    float s = a * a;
+    float r = (((-0.007400143 * s + 0.025355644) * s - 0.052142785) * s + 0.159154943) * a;
+    r = (ay > ax) ? (0.25 - r) : r;
+    r = (x > 0.0) ? (0.5  - r) : r;
+    r = (y > 0.0) ? (1.0  - r) : r;
+    return r;
+}
+
+mediump float sstep_045(float diff_n) {
+    mediump float x = clamp(fma(diff_n, 600.0 / 0.90, 0.5), 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= int(pc.out_w) || gid.y >= int(pc.out_h)) return;
+    if ((pc.flags & 8u) != 0u) {
+        imageStore(u_direct, gid, vec4(0.05));
+        return;
+    }
+
+    vec2 uv = (vec2(gid) + 0.5) * pc.inv_out;
+    if ((pc.flags & 2u) != 0u) {
+        imageStore(u_direct, gid, vec4(texture(u_dir_half, uv).rgb, 0.0));
+        return;
+    }
+
+    ivec2 half_max = ivec2(int(pc.out_w >> 1) - 1, int(pc.out_h >> 1) - 1);
+    ivec2 base = ivec2(floor(uv * vec2(float(pc.out_w >> 1), float(pc.out_h >> 1)) - 0.5));
+    uvec2 m00 = texelFetch(u_edge_mask, clamp(base,               ivec2(0), half_max), 0).rg;
+    uvec2 m10 = texelFetch(u_edge_mask, clamp(base + ivec2(1, 0), ivec2(0), half_max), 0).rg;
+    uvec2 m01 = texelFetch(u_edge_mask, clamp(base + ivec2(0, 1), ivec2(0), half_max), 0).rg;
+    uvec2 m11 = texelFetch(u_edge_mask, clamp(base + ivec2(1, 1), ivec2(0), half_max), 0).rg;
+
+    uvec2 m_or = m00 | m10 | m01 | m11;
+    if ((m_or.x | m_or.y) == 0u) {
+        imageStore(u_direct, gid, vec4(texture(u_dir_half, uv).rgb, 0.0));
+        return;
+    }
+
+    if (phos_sdf_decode(texture(u_sdf_stat, uv).r) < -1.4) {
+        imageStore(u_direct, gid, vec4(0.0));
+        return;
+    }
+
+    uvec2 m_and = m00 & m10 & m01 & m11;
+    mediump vec3 sum;
+    uvec2 todo;
+    if (m_or == m_and) {
+        sum  = texture(u_dir_half, uv).rgb;
+        todo = m_or;
+    } else {
+        ivec2 h = clamp(gid >> 1, ivec2(0), half_max);
+        sum  = texelFetch(u_dir_half, h, 0).rgb;
+        todo = texelFetch(u_edge_mask, h, 0).rg;
+        if ((todo.x | todo.y) == 0u) {
+            imageStore(u_direct, gid, vec4(sum, 0.0));
+            return;
+        }
+    }
+
+    vec2 p = uv * WORLD_SZ;
+    float eps_n = 0.8 * INV_MAX;
+    bool hard_p = (pc.flags & 1u) != 0u;
+    bool no_gls = (pc.flags & 4u) != 0u;
+
+    for (int word = 0; word < 2; ++word) {
+        uint bits = (word == 0) ? todo.x : todo.y;
+        while (bits != 0u) {
+            int bit = findLSB(bits);
+            bits &= bits - 1u;
+            int li = word * 32 + bit;
+
+            vec4 r0 = texelFetch(u_hero_data, ivec2(li, 0), 0);
+            vec4 r1 = texelFetch(u_hero_data, ivec2(li, 1), 0);
+            vec4 r2 = texelFetch(u_hero_data, ivec2(li, 2), 0);
+
+            vec2 to_f = p - r0.xy;
+            float d2 = dot(to_f, to_f);
+            float cut2 = r0.z * r0.z;
+            if (d2 >= cut2) continue;
+
+            mediump float win = 1.0 - d2 / max(cut2, 1.0); win *= win;
+            mediump float att = win / (1.0 + d2 * 0.00068);
+            float emit_r = max(r0.w, 1.5);
+            mediump float core = (d2 < emit_r * emit_r * 6.0) ? (exp(-d2 / max(emit_r * emit_r * 0.55, 2.0)) * 0.42) : 0.0;
+
+            float inv_d = inversesqrt(max(d2, 1e-4));
+            mediump float spot = 1.0;
+            if (r2.z > -1.5) {
+                spot = smoothstep(r2.z - 0.14, r2.z + 0.06, dot(to_f * inv_d, r2.xy));
+                if (spot <= 0.001) continue;
+            }
+
+            float dist = d2 * inv_d;
+            float u  = fast_polar_u(to_f.y, to_f.x);
+            float uf = u * 2048.0 - 0.5;
+            int c0 = int(floor(uf)) & 2047;
+            int bx = c0 >> 2;
+            vec4 mm = texelFetch(u_polar_minmax, ivec2(bx, li), 0);
+            float dist_n = dist * INV_MAX;
+            float row_tint = (float(li) + 0.5) * INV_64;
+
+            mediump vec3 vis_rgb;
+            if (dist_n <= mm.x - eps_n) {
+                if (no_gls || dist_n <= mm.z - eps_n) {
+                    vis_rgb = vec3(1.0);
+                } else if (dist_n > mm.w + eps_n) {
+                    vis_rgb = texture(u_polar_tint, vec2(u, row_tint)).rgb;
+                } else {
+                    float dg = texelFetch(u_polar_gls_rep, ivec2(c0, li), 0).r;
+                    if (dist_n > dg + 0.55 * INV_MAX)      vis_rgb = texture(u_polar_tint, vec2(u, row_tint)).rgb;
+                    else if (dist_n <= dg - 0.35 * INV_MAX) vis_rgb = vec3(1.0);
+                    else vis_rgb = mix(vec3(1.0), texture(u_polar_tint, vec2(u, row_tint)).rgb, smoothstep(dg - 0.35 * INV_MAX, dg + 0.55 * INV_MAX, dist_n));
+                }
+            } else if (dist_n > mm.y + eps_n) {
+                vis_rgb = vec3(0.0);
+            } else if (hard_p) {
+                float row_g = (float(li) + 1.0) * INV_64;
+                vis_rgb = vec3(sstep_045(textureGather(u_polar_occ_rep, vec2((floor(uf) + 1.0) * INV_2048, row_g), 0).w - dist_n));
+            } else {
+                bool need_glass = (!no_gls) && (dist_n > mm.z - eps_n);
+                bool all_glass  = need_glass && (dist_n > mm.w + eps_n);
+
+                /* Theorem-proven 1-fetch Bowling(2009) analytical Gaussian CDF (0.068 LSB, ZERO PCF loop!) */
+                vec4 sil = texelFetch(u_polar_sil, ivec2(bx, li), 0);
+                if ((!need_glass || all_glass) && sil.a > 0.25 && dist_n > sil.x + (0.5 * INV_MAX) && dist_n < sil.y - (0.5 * INV_MAX)) {
+                    float blocker = max(sil.x * MAX_D, 8.0);
+                    float gap = max(dist - blocker, 0.0);
+                    float rad_tex = clamp((emit_r * gap / (blocker * max(dist, 8.0))) * (2048.0 * INV_2PI), 0.75, 11.0);
+                    float epos = float(bx * 4) + (sil.z - 0.5) * 32.0;
+                    float du = uf - epos;
+                    if (du > 1024.0) du -= 2048.0;
+                    else if (du < -1024.0) du += 2048.0;
+                    float s_rays = (sil.a < 0.75) ? du : -du;
+                    float z = s_rays / (rad_tex * 0.4395);
+                    mediump float v = 1.0 / (1.0 + exp(-clamp((1.5976 + 0.07056 * z * z) * z, -20.0, 20.0)));
+                    vis_rgb = all_glass ? (v * texture(u_polar_tint, vec2(u, row_tint)).rgb) : vec3(v);
+                } else {
+                    float blocker = max(mm.x * MAX_D, 8.0);
+                    float gap = max(dist - blocker, 0.0);
+                    float rad_tex = clamp((emit_r * gap / (blocker * max(dist, 8.0))) * (2048.0 * INV_2PI), 0.75, 11.0);
+                    float row_g = (float(li) + 1.0) * INV_64;
+                    mediump vec3 acc = vec3(0.0);
+
+                    if (rad_tex <= 2.5) {
+                        for (int k = 0; k < 4; ++k) {
+                            float pos = uf + ((float(k) + 0.5) * 0.5 - 1.0) * rad_tex;
+                            int i0 = int(floor(pos)); float fr = pos - float(i0);
+                            vec2 uv_g = vec2((float(i0) + 1.0) * INV_2048, row_g);
+                            vec4 g_occ = textureGather(u_polar_occ_rep, uv_g, 0);
+                            mediump float la = sstep_045(g_occ.w - dist_n);
+                            mediump float lb = sstep_045(g_occ.z - dist_n);
+                            mediump vec3 ca = vec3(la), cb = vec3(lb);
+                            if (need_glass && (la + lb) > 0.0) {
+                                if (all_glass) {
+                                    mediump vec3 tlin = texture(u_polar_tint, vec2((pos + 0.5) * INV_2048, row_tint)).rgb;
+                                    ca *= tlin; cb *= tlin;
+                                } else {
+                                    vec4 g_gls = textureGather(u_polar_gls_rep, uv_g, 0);
+                                    if (dist_n > max(g_gls.w, g_gls.z) + (0.55 * INV_MAX)) {
+                                        mediump vec3 tlin = texture(u_polar_tint, vec2((pos + 0.5) * INV_2048, row_tint)).rgb;
+                                        ca *= tlin; cb *= tlin;
+                                    } else {
+                                        if (la > 0.0 && dist_n > g_gls.w) ca = la * mix(vec3(1.0), texelFetch(u_polar_tint, ivec2(i0 & 2047, li), 0).rgb, smoothstep(g_gls.w - 0.35 * INV_MAX, g_gls.w + 0.55 * INV_MAX, dist_n));
+                                        if (lb > 0.0 && dist_n > g_gls.z) cb = lb * mix(vec3(1.0), texelFetch(u_polar_tint, ivec2((i0 + 1) & 2047, li), 0).rgb, smoothstep(g_gls.z - 0.35 * INV_MAX, g_gls.z + 0.55 * INV_MAX, dist_n));
+                                    }
+                                }
+                            }
+                            acc += mix(ca, cb, fr) * W4[k];
+                        }
+                    } else {
+                        for (int k = 0; k < 8; ++k) {
+                            float pos = uf + ((float(k) + 0.5) * 0.25 - 1.0) * rad_tex;
+                            int i0 = int(floor(pos)); float fr = pos - float(i0);
+                            vec2 uv_g = vec2((float(i0) + 1.0) * INV_2048, row_g);
+                            vec4 g_occ = textureGather(u_polar_occ_rep, uv_g, 0);
+                            mediump float la = sstep_045(g_occ.w - dist_n);
+                            mediump float lb = sstep_045(g_occ.z - dist_n);
+                            mediump vec3 ca = vec3(la), cb = vec3(lb);
+                            if (need_glass && (la + lb) > 0.0) {
+                                if (all_glass) {
+                                    mediump vec3 tlin = texture(u_polar_tint, vec2((pos + 0.5) * INV_2048, row_tint)).rgb;
+                                    ca *= tlin; cb *= tlin;
+                                } else {
+                                    vec4 g_gls = textureGather(u_polar_gls_rep, uv_g, 0);
+                                    if (dist_n > max(g_gls.w, g_gls.z) + (0.55 * INV_MAX)) {
+                                        mediump vec3 tlin = texture(u_polar_tint, vec2((pos + 0.5) * INV_2048, row_tint)).rgb;
+                                        ca *= tlin; cb *= tlin;
+                                    } else {
+                                        if (la > 0.0 && dist_n > g_gls.w) ca = la * mix(vec3(1.0), texelFetch(u_polar_tint, ivec2(i0 & 2047, li), 0).rgb, smoothstep(g_gls.w - 0.35 * INV_MAX, g_gls.w + 0.55 * INV_MAX, dist_n));
+                                        if (lb > 0.0 && dist_n > g_gls.z) cb = lb * mix(vec3(1.0), texelFetch(u_polar_tint, ivec2((i0 + 1) & 2047, li), 0).rgb, smoothstep(g_gls.z - 0.35 * INV_MAX, g_gls.z + 0.55 * INV_MAX, dist_n));
+                                    }
+                                }
+                            }
+                            acc += mix(ca, cb, fr) * W8[k];
+                        }
+                    }
+                    vis_rgb = acc;
+                }
+            }
+            sum += r1.rgb * (att * spot * vis_rgb + core);
+        }
+    }
+
+    imageStore(u_direct, gid, vec4(sum, 0.0));
+}

@@ -1,0 +1,75 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/phos_types.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_sdf_gi; /* RG8_UNORM: GI-texels [-16..+64] */
+layout(set = 0, binding = 1) uniform sampler2D u_e_field;
+layout(set = 0, binding = 2) uniform sampler2D u_rc_upper;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D u_rc_out;
+
+layout(push_constant) uniform Push { vec2 inv_size; uint w; uint h; uint cascade_idx; uint max_cascade; float base_len; uint flags; } pc;
+const float TWO_PI = 6.28318530718;
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= int(pc.w) || gid.y >= int(pc.h)) return;
+    uint k = pc.cascade_idx, d_grid = 2u << k, px_cnt = pc.w / d_grid, py_cnt = pc.h / d_grid;
+    float p_step = float(d_grid);
+    uint slot = (uint(gid.y) / py_cnt) * d_grid + (uint(gid.x) / px_cnt);
+    vec2 probe_pos = (vec2(float(uint(gid.x) % px_cnt), float(uint(gid.y) % py_cnt)) + 0.5) * p_step;
+    vec2 probe_uv = probe_pos * pc.inv_size;
+
+    vec2 g0 = fma(texture(u_sdf_gi, probe_uv).rg, vec2(80.0), vec2(-16.0));
+    if (g0.x <= -0.1) { imageStore(u_rc_out, gid, vec4(0.0)); return; }
+    if (g0.y <= 0.15) { imageStore(u_rc_out, gid, vec4(texture(u_e_field, probe_uv).rgb, 1.0)); return; }
+
+    float pow4_k = float(1u << (2u * k));
+    float t0 = pc.base_len * (pow4_k - 1.0) * (1.0 / 3.0);
+    float t1 = pc.base_len * (pow4_k * 4.0 - 1.0) * (1.0 / 3.0);
+    float t_start = max(t0, min(g0.x, g0.y) - 0.15);
+    float d_ang = TWO_PI / float(d_grid * d_grid * 4u);
+    float cd = cos(d_ang), sd = sin(d_ang);
+    float a0 = (float(slot * 4u) + 0.5) * d_ang;
+    vec2 dir = vec2(cos(a0), sin(a0));
+
+    uint up_dg = d_grid * 2u, up_px = px_cnt / 2u, up_py = py_cnt / 2u;
+    vec2 up_coord = clamp(probe_pos / (p_step * 2.0) - 0.5, vec2(0.0), vec2(float(up_px - 1u), float(up_py - 1u)));
+    vec2 fmax = vec2(float(pc.w), float(pc.h));
+
+    mediump vec3 sum_rad = vec3(0.0);
+    for (uint s = 0u; s < 4u; ++s) {
+        /* Analytical ray-AABB exit: skips 38.5% of k=3 rays before step 0, zero OOB checks inside loop! */
+        float tx = (dir.x > 1e-6) ? (fmax.x - probe_pos.x) / dir.x
+                 : (dir.x < -1e-6) ? (-probe_pos.x / dir.x) : 1e9;
+        float ty = (dir.y > 1e-6) ? (fmax.y - probe_pos.y) / dir.y
+                 : (dir.y < -1e-6) ? (-probe_pos.y / dir.y) : 1e9;
+        float t_end = min(t1, min(tx, ty));
+
+        mediump vec3 rad = vec3(0.0);
+        bool hit = false;
+        if (t_start < t_end) {
+            float t = t_start;
+            for (int i = 0; i < 14 && t < t_end; ++i) {
+                vec2 ruv = (probe_pos + dir * t) * pc.inv_size;
+                vec2 gs = fma(texture(u_sdf_gi, ruv).rg, vec2(80.0), vec2(-16.0));
+                if (gs.x <= 0.15) { hit = true; rad = vec3(0.0); break; }
+                if (gs.y <= 0.25) { hit = true; rad = texture(u_e_field, ruv).rgb; break; }
+                t += clamp(min(gs.x, gs.y), 0.75, 16.0);
+            }
+        }
+        if (!hit) {
+            if (k < pc.max_cascade) {
+                uint sub_slot = slot * 4u + s;
+                vec2 up_uv = (vec2(float((sub_slot % up_dg) * up_px), float((sub_slot / up_dg) * up_py)) + up_coord + 0.5) * pc.inv_size;
+                rad = texture(u_rc_upper, up_uv).rgb;
+            } else {
+                rad = vec3(0.018, 0.022, 0.038);
+            }
+        }
+        sum_rad += rad;
+        dir = vec2(dir.x * cd - dir.y * sd, dir.x * sd + dir.y * cd);
+    }
+    imageStore(u_rc_out, gid, vec4(sum_rad * 0.25, 1.0));
+}

@@ -1,0 +1,201 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/phos_types.glsl"
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_sdf_stat;     /* 960x540 R16_UNORM */
+layout(set = 0, binding = 1) uniform sampler2D u_polar_minmax; /* 512x64 RGBA16_UNORM (dmin,dmax,gmin,gmax) */
+layout(set = 0, binding = 2) uniform sampler2D u_polar_sec64;  /*  64x64 R16_UNORM */
+layout(set = 0, binding = 3) uniform sampler2D u_polar_tint;   /* 2048x64 RGBA8 (LINEAR, REPEAT U) */
+layout(set = 0, binding = 4) uniform sampler2D u_hero_data;    /*  64x3  RGBA32F */
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D  u_dir_half;  /* 640x360 */
+layout(set = 0, binding = 6, rg32ui)  uniform writeonly uimage2D u_edge_mask; /* 640x360 */
+
+layout(push_constant) uniform Push {
+    vec2 inv_out;
+    uint out_w;
+    uint out_h;
+    uint hero_count;
+    uint flags; /* bit0=1-tap, bit1=flat, bit2=no-glass, bit3=write-only */
+    uint _p0;
+    uint _p1;
+} pc;
+
+const vec2  WORLD_SZ = vec2(512.0, 288.0);
+const float INV_MAX  = 1.0 / 600.0;
+const float INV_64   = 1.0 / 64.0;
+const float INV_2PI  = 1.0 / 6.28318530718;
+
+shared uint s_wall_skip;
+shared uint s_cnt;
+shared int  s_idx[64];
+shared vec4 s_r0[64]; /* pos.xy, cut2, emit_r */
+shared vec4 s_r1[64]; /* col.rgb, cone_half */
+shared vec4 s_r2[64]; /* dir.xy, cos_cone, inv_cut2 */
+
+float fast_polar_u(float y, float x) {
+    float ax = abs(x), ay = abs(y);
+    float a = min(ax, ay) / max(max(ax, ay), 1e-12);
+    float s = a * a;
+    float r = (((-0.007400143 * s + 0.025355644) * s - 0.052142785) * s + 0.159154943) * a;
+    r = (ay > ax) ? (0.25 - r) : r;
+    r = (x > 0.0) ? (0.5  - r) : r;
+    r = (y > 0.0) ? (1.0  - r) : r;
+    return r;
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    bool in_bounds = (gid.x < int(pc.out_w) && gid.y < int(pc.out_h));
+    if ((pc.flags & 8u) != 0u) {
+        if (in_bounds) {
+            imageStore(u_dir_half, gid, vec4(0.05));
+            imageStore(u_edge_mask, gid, uvec4(0u));
+        }
+        return;
+    }
+
+    uint tid = gl_LocalInvocationIndex;
+    vec2 tmin = (vec2(gl_WorkGroupID.xy * 16u) * pc.inv_out) * WORLD_SZ;
+    vec2 tmax = (vec2((gl_WorkGroupID.xy + 1u) * 16u) * pc.inv_out) * WORLD_SZ;
+    vec2 tc = 0.5 * (tmin + tmax);
+    float tr = length(0.5 * (tmax - tmin)) + 0.25;
+
+    if (tid == 0u) {
+        s_cnt = 0u;
+        float d_c = phos_sdf_decode(texture(u_sdf_stat, tc * vec2(1.0 / 512.0, 1.0 / 288.0)).r);
+        /* Extra margin -2.2 so bilinear upsampling near -1.4 walls never blends zeroed wall texels! */
+        s_wall_skip = (d_c < (-2.2 - tr)) ? 1u : 0u;
+    }
+    barrier();
+
+    if (s_wall_skip != 0u) {
+        if (in_bounds) {
+            imageStore(u_dir_half, gid, vec4(0.0));
+            imageStore(u_edge_mask, gid, uvec4(0u));
+        }
+        return;
+    }
+
+    if (tid < pc.hero_count && tid < 64u) {
+        vec4 r0 = texelFetch(u_hero_data, ivec2(int(tid), 0), 0);
+        vec4 r1 = texelFetch(u_hero_data, ivec2(int(tid), 1), 0);
+        vec4 r2 = texelFetch(u_hero_data, ivec2(int(tid), 2), 0);
+        vec2 dvec = tc - r0.xy;
+        float dist = length(dvec);
+        float dmin = max(dist - tr, 0.0);
+        bool keep = (dmin < r0.z);
+        if (keep && r2.z > -1.5 && dist > tr + max(r0.w, 2.0)) {
+            float ang_to = acos(clamp(dot(dvec / dist, r2.xy), -1.0, 1.0));
+            float ang_tile = asin(clamp(tr / dist, 0.0, 1.0));
+            if (ang_to > (r1.w + 0.16 + ang_tile)) keep = false;
+        }
+        if (keep && dist > tr + max(r0.w, 2.0)) {
+            float a_c = fast_polar_u(dvec.y, dvec.x);
+            float a_span = asin(clamp(tr / dist, 0.0, 1.0)) * INV_2PI;
+            int s0 = int(floor((a_c - a_span) * 64.0));
+            int s1 = int(floor((a_c + a_span) * 64.0));
+            if (s1 - s0 < 63) {
+                float max_rn = 0.0;
+                for (int s = s0; s <= s1; ++s) {
+                    max_rn = max(max_rn, texelFetch(u_polar_sec64, ivec2(s & 63, int(tid)), 0).r);
+                }
+                if (dmin * INV_MAX > max_rn && dmin > max(r0.w * 2.6, 6.0)) keep = false;
+            }
+        }
+        if (keep) {
+            uint slot = atomicAdd(s_cnt, 1u);
+            float cut2 = max(r0.z * r0.z, 1.0);
+            s_idx[slot] = int(tid);
+            s_r0[slot]  = vec4(r0.xy, cut2, max(r0.w, 1.5));
+            s_r1[slot]  = r1;
+            s_r2[slot]  = vec4(r2.xyz, 1.0 / cut2);
+        }
+    }
+    barrier();
+
+    if (!in_bounds) return;
+    uint n_lights = s_cnt;
+    if (n_lights == 0u) {
+        imageStore(u_dir_half, gid, vec4(0.0));
+        imageStore(u_edge_mask, gid, uvec4(0u));
+        return;
+    }
+
+    vec2 uv = (vec2(gid) + 0.5) * pc.inv_out;
+    if (phos_sdf_decode(texture(u_sdf_stat, uv).r) < -2.2) {
+        imageStore(u_dir_half, gid, vec4(0.0));
+        imageStore(u_edge_mask, gid, uvec4(0u));
+        return;
+    }
+
+    vec2 p = uv * WORLD_SZ;
+    mediump vec3 sum = vec3(0.0);
+    uvec2 emask = uvec2(0u);
+    float eps_h = 1.65 * INV_MAX; /* 0.8 + half-res pixel diagonal margin */
+    bool flat_p = (pc.flags & 2u) != 0u;
+    bool no_gls = (pc.flags & 4u) != 0u;
+
+    for (uint i = 0u; i < n_lights; ++i) {
+        vec4 r0 = s_r0[i];
+        vec4 r2 = s_r2[i];
+        vec2 to_f = p - r0.xy;
+        float d2 = dot(to_f, to_f);
+        if (d2 >= r0.z) continue;
+
+        float emit_r = r0.w;
+        int li = s_idx[i];
+
+        if (d2 < emit_r * emit_r * 9.0) {
+            if (flat_p) {
+                mediump float win = 1.0 - d2 * r2.w; win *= win;
+                mediump float core = (d2 < emit_r * emit_r * 6.0) ? (exp(-d2 / max(emit_r * emit_r * 0.55, 2.0)) * 0.42) : 0.0;
+                sum += s_r1[i].rgb * (win / (1.0 + d2 * 0.00068) + core);
+            } else {
+                if (li < 32) emask.x |= (1u << uint(li));
+                else         emask.y |= (1u << uint(li - 32));
+            }
+            continue;
+        }
+
+        mediump float win = 1.0 - d2 * r2.w; win *= win;
+        mediump float att = win / (1.0 + d2 * 0.00068);
+        mediump float spot = 1.0;
+        float inv_d = 0.0;
+        if (r2.z > -1.5) {
+            inv_d = inversesqrt(max(d2, 1e-4));
+            spot = smoothstep(r2.z - 0.14, r2.z + 0.06, dot(to_f * inv_d, r2.xy));
+            if (spot <= 0.001) continue;
+        }
+
+        mediump vec3 lcol = s_r1[i].rgb;
+        if (flat_p) { sum += lcol * (att * spot); continue; }
+
+        if (inv_d == 0.0) inv_d = inversesqrt(max(d2, 1e-4));
+        float dist_n = (d2 * inv_d) * INV_MAX;
+        float u = fast_polar_u(to_f.y, to_f.x);
+        int c0 = int(floor(u * 2048.0 - 0.5)) & 2047;
+        vec4 mm = texelFetch(u_polar_minmax, ivec2(c0 >> 2, li), 0);
+
+        if (dist_n <= mm.x - eps_h) {
+            if (no_gls || dist_n <= mm.z - eps_h) {
+                sum += lcol * (att * spot);
+            } else if (dist_n > mm.w + eps_h) {
+                mediump vec3 tlin = texture(u_polar_tint, vec2(u, (float(li) + 0.5) * INV_64)).rgb;
+                sum += lcol * (att * spot) * tlin;
+            } else {
+                if (li < 32) emask.x |= (1u << uint(li));
+                else         emask.y |= (1u << uint(li - 32));
+            }
+        } else if (dist_n > mm.y + eps_h) {
+            /* exact pure umbra -> 0 */
+        } else {
+            if (li < 32) emask.x |= (1u << uint(li));
+            else         emask.y |= (1u << uint(li - 32));
+        }
+    }
+
+    imageStore(u_dir_half, gid, vec4(sum, 0.0));
+    imageStore(u_edge_mask, gid, uvec4(emask, 0u, 0u));
+}
