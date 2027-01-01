@@ -74,8 +74,14 @@ Showcase automation env vars: `PHOS_BENCH_MODE=0|1`,
 ./tools/package_release.sh 0.1.0   # → dist/phos2d-0.1.0-godot4.8.zip + SHA256SUMS.txt
 ```
 
-Tagging `v*` on GitHub runs `.github/workflows/release.yml`, which runs the
-same script and attaches the zip + checksums to the Release.
+Maintainers then publish manually:
+
+```sh
+git tag -a vX.Y.Z -m "Phos2D vX.Y.Z"
+git push origin vX.Y.Z
+gh release create vX.Y.Z dist/phos2d-X.Y.Z-godot4.8.zip dist/SHA256SUMS.txt \
+    --title "Phos2D vX.Y.Z" --notes-file <notes.md>
+```
 
 ## Style notes
 
