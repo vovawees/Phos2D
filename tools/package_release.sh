@@ -40,7 +40,7 @@ fi
 if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
     "$ROOT/build/build_android.sh"
     # Host `strip` may not know aarch64 objects — prefer the NDK's llvm-strip.
-    LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 2 -name llvm-strip 2>/dev/null | head -1)"
+    LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip 2>/dev/null | head -1)"
     if [[ -n "$LLVM_STRIP" ]]; then
         "$LLVM_STRIP" --strip-unneeded "$ROOT/addons/phos2d/bin/libphos2d.android.arm64.so" 2>/dev/null || true
     else
