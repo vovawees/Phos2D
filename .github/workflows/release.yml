@@ -33,11 +33,13 @@ jobs:
           curl -L -o /tmp/godot.zip \
             https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
           unzip -o /tmp/godot.zip -d .godot-bin
-          chmod +x .godot-bin/Godot_v4.8-stable_linux.x86_64
+          GODOT_BIN="$(find .godot-bin -name 'Godot_v4.8-stable_linux.x86_64' -type f | head -1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_PATH=$PWD/$GODOT_BIN" >> "$GITHUB_ENV"
 
       - name: Dump Godot extension API + interface header
         run: |
-          GODOT="$PWD/.godot-bin/Godot_v4.8-stable_linux.x86_64"
+          GODOT="$GODOT_PATH"
           TMPD="$(mktemp -d)"
           (cd "$TMPD" && "$GODOT" --headless --dump-extension-api && "$GODOT" --headless --dump-gdextension-interface)
           cp "$TMPD/extension_api.json" "$TMPD/gdextension_interface.h" third_party/
