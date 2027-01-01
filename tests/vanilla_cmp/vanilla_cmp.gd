@@ -8,6 +8,12 @@ extends Node2D
 ## PHOS_VANILLA_CRATES=<n> dynamic crates. Layout is seeded/deterministic.
 
 
+## Programmatic overrides (bench_android sets these before add_child;
+## empty/0 = fall back to PHOS_VANILLA_* env vars, then defaults).
+@export var filter_override: String = ""
+@export var light_count_override: int = 0
+@export var crates_override: int = -1
+
 var crates: Array[Node2D] = []
 var spins: Array[float] = []
 var vels: Array[Vector2] = []
@@ -54,6 +60,8 @@ func _ready() -> void:
 	var n_crates := 48
 	if OS.get_environment("PHOS_VANILLA_CRATES") != "":
 		n_crates = int(OS.get_environment("PHOS_VANILLA_CRATES"))
+	if crates_override >= 0:
+		n_crates = crates_override
 	_occ_count = 9 + n_crates
 	for i in range(n_crates):
 		var n := Node2D.new()
@@ -77,6 +85,8 @@ func _ready() -> void:
 	# Phos2D stress preset) when PHOS_VANILLA_LIGHTS > 11.
 	if OS.get_environment("PHOS_VANILLA_LIGHTS") != "":
 		_light_count = int(OS.get_environment("PHOS_VANILLA_LIGHTS"))
+	if light_count_override > 0:
+		_light_count = light_count_override
 	if _light_count > lamps.size():
 		for i in range(lamps.size(), _light_count):
 			var gx := i % 8
@@ -87,7 +97,10 @@ func _ready() -> void:
 
 	var filt := Light2D.SHADOW_FILTER_PCF13
 	var shadows_on := true
-	match OS.get_environment("PHOS_VANILLA_FILTER"):
+	var filt_env := OS.get_environment("PHOS_VANILLA_FILTER")
+	if filter_override != "":
+		filt_env = filter_override
+	match filt_env:
 		"off":
 			shadows_on = false; _filter_name = "NOSHD"
 		"none":
