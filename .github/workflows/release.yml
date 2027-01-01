@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    name: Package release zip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld python3 glslang-tools spirv-tools zip \
+            gcc-mingw-w64-x86-64
+
+      - name: Cache Godot 4.8 headless binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: .godot-bin
+          key: godot-4.8-stable-linux-x86_64-v1
+
+      - name: Download Godot 4.8
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .godot-bin
+          curl -L -o /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -o /tmp/godot.zip -d .godot-bin
+          chmod +x .godot-bin/Godot_v4.8-stable_linux.x86_64
+
+      - name: Dump Godot extension API + interface header
+        run: |
+          GODOT="$PWD/.godot-bin/Godot_v4.8-stable_linux.x86_64"
+          TMPD="$(mktemp -d)"
+          (cd "$TMPD" && "$GODOT" --headless --dump-extension-api && "$GODOT" --headless --dump-gdextension-interface)
+          cp "$TMPD/extension_api.json" "$TMPD/gdextension_interface.h" third_party/
+
+      - name: Generate bindings
+        run: python3 tools/gen_bindings.py
+
+      - name: Package drag-and-drop release zip
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./tools/package_release.sh "$VERSION"
+
+      - name: Attach zip + checksums to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/phos2d-*-godot4.8.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

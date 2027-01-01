@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: Build & smoke (Linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld python3 glslang-tools spirv-tools xvfb \
+            libvulkan1 mesa-vulkan-drivers
+
+      - name: Cache Godot 4.8 headless binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: .godot-bin
+          key: godot-4.8-stable-linux-x86_64-v1
+
+      - name: Download Godot 4.8
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .godot-bin
+          curl -L -o /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -o /tmp/godot.zip -d .godot-bin
+          chmod +x .godot-bin/Godot_v4.8-stable_linux.x86_64
+
+      - name: Dump Godot extension API + interface header
+        run: |
+          GODOT="$PWD/.godot-bin/Godot_v4.8-stable_linux.x86_64"
+          "$GODOT" --version
+          TMPD="$(mktemp -d)"
+          (cd "$TMPD" && "$GODOT" --headless --dump-extension-api && "$GODOT" --headless --dump-gdextension-interface)
+          cp "$TMPD/extension_api.json" "$TMPD/gdextension_interface.h" third_party/
+
+      - name: Generate bindings + compile shaders
+        run: |
+          python3 tools/gen_bindings.py
+          python3 tools/compile_shaders.py
+
+      - name: Validate SPIR-V (vulkan1.0)
+        run: |
+          for f in src/generated/*.spv; do spirv-val --target-env vulkan1.0 "$f"; done
+
+      - name: Build portable Linux binary (-march=x86-64-v2, 0 warnings)
+        run: |
+          ./build/build_linux.sh 2>&1 | tee build.log
+          if grep -q "warning:" build.log; then echo "Compiler warnings found:"; grep "warning:" build.log; exit 1; fi
+          test -f addons/phos2d/bin/libphos2d.linux.x86_64.so
+
+      - name: Smoke test (shaders + warnings + Godot load under Xvfb)
+        env:
+          GODOT_BIN: ${{ github.workspace }}/.godot-bin/Godot_v4.8-stable_linux.x86_64
+        run: xvfb-run -a ./tests/smoke_test.sh
