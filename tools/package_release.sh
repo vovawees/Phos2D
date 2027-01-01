@@ -39,7 +39,13 @@ if [[ "${PHOS_SKIP_WINDOWS:-0}" != "1" ]]; then
 fi
 if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
     "$ROOT/build/build_android.sh"
-    strip --strip-unneeded "$ROOT/addons/phos2d/bin/libphos2d.android.arm64.so" 2>/dev/null || true
+    # Host `strip` may not know aarch64 objects — prefer the NDK's llvm-strip.
+    LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 2 -name llvm-strip 2>/dev/null | head -1)"
+    if [[ -n "$LLVM_STRIP" ]]; then
+        "$LLVM_STRIP" --strip-unneeded "$ROOT/addons/phos2d/bin/libphos2d.android.arm64.so" 2>/dev/null || true
+    else
+        strip --strip-unneeded "$ROOT/addons/phos2d/bin/libphos2d.android.arm64.so" 2>/dev/null || true
+    fi
 else
     echo "[NOTE] ANDROID_NDK_HOME not set — Android .so not included (build it with build/build_android.sh)."
 fi
