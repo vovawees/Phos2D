@@ -198,6 +198,19 @@ func _ready() -> void:
 | Vanilla matrix: shadows OFF / PCF5 / PCF13×32 / PCF13×64 (11 lights, 57 occ) | **79 / 33 / 17 / 16** | n/a | — | — | — | — | — |
 | Phos2D ablation: GI OFF / polar OFF (mode=0) | **111 / 159** | 5.21 / 2.39 | — | — | — | — | — |
 
+### Android verified (2027-01-01, Galaxy SM-A165F / MT6789 Helio G99, Mali-G57 MC2, Android 17, Vulkan 1.3.303, SLM=32KB, tier BALANCED_IGPU, viewport 1560×720 expand)
+Sequential in-app runner `tests/bench_android/` (9 s/scenario, samples 2–8 s, cool→hot order; exported debug APK):
+| Scenario | avg FPS | p1% low | GPU tot | `sdf`/`gi`/`pol`/`dir` | CPU |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Vanilla PCF13 11 lights / 57 occ | 9.63 | 9.44 | n/a | — | — |
+| Vanilla PCF5 11 lights | 13.54 | 13.47 | n/a | — | — |
+| Vanilla PCF13 64 lights | 9.23 | 8.70 | n/a | — | — |
+| Phos2D mode=0 | 29.68 | 22.50 | 13.82 | 1.51/2.14/1.04/9.13 | 0.29 |
+| Phos2D mode=1 (+2000 sparks) | 30.00 | 30.00 | 13.10 | 1.20/1.90/1.13/8.86 | 0.48 |
+| Phos2D stress (64 hero + 256 dyn + 2000 sparks) | 22.61 | 21.99 | 31.71 | 3.52/2.81/8.99/16.41 | 2.38 |
+| Phos2D paused | 45.01 (pacing) | 45.00 | stale (pre-pause frame) | — | 0.003 |
+Notes: avg FPS < 1000/GPU-tot on mobile (present/compositor + 90 Hz pacing). Paused GPU prof is the last pre-pause capture by construction — CPU pack is the idle proof.
+
 ### Historical optimization series (M14 → P12)
 
 | Stage | FPS (`mode=0`) | GPU tot | `sdf` | `gi` | `pol` | `dir` | CPU |
@@ -226,7 +239,9 @@ func _ready() -> void:
 11. **Vulkan format mismatch** (e.g., binding `R16G16_SFLOAT` to `rgba16f` image) breaks validation. Always match format & check `phos_fmt_ok`.
 12. **Defaulting to `B10G11R11_UFLOAT_PACK32`** introduces up to `1.8 LSB` error in blue after ACES; keep opt-in only.
 13. **Calling `get_device_api_name`/`get_device_api_version`/`get_device_type` on `RenderingDevice`** fails — in Godot 4.8 those are on `RenderingServer` (`get_current_rendering_driver_name`, `get_video_adapter_api_version`, `get_video_adapter_type`).
-14. **Open visual check:** Verify user-flagged point `(957, 393)` inside the blue glass pane with `KEY_6` (`u_sdf_dyn`) to confirm whether the cursor core glow hides a moving `dyn_occ` or if there is a glass-entry edge issue.
+14. **Android dlopen `cannot locate symbol "log2"`** (2027-01-01, Mali-G57): `build/build_android.sh` must link `-lm` (DT_NEEDED libm.so); stripped `.so` otherwise loads on desktop NDK linking but dies at dlopen on device. Verify with `llvm-readelf -d | grep NEEDED`.
+15. **Exported builds have no editor class cache for extension classes**: GDScript referencing `PhosWorld2D` (typed vars, `PhosWorld2D.SHAPE_*`) fails to parse in exported games (`Could not find type`). Shipped `phos_view.gd` + examples use Node2D-typed `@export var world` + untyped handle and file-local constant mirrors — keep it that way.
+16. **Open visual check:** Verify user-flagged point `(957, 393)` inside the blue glass pane with `KEY_6` (`u_sdf_dyn`) to confirm whether the cursor core glow hides a moving `dyn_occ` or if there is a glass-entry edge issue.
 
 ---
 

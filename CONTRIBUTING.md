@@ -45,6 +45,13 @@ python3 tools/gen_bindings.py
 the scripts above and is git-ignored — never commit it, or
 `third_party/extension_api.json` / `gdextension_interface.h`.
 
+Android: `ANDROID_NDK_HOME=<ndk> ./build/build_android.sh` builds
+`addons/phos2d/bin/libphos2d.android.arm64.so` (note `-lm` — without it
+the loader dies on `log2`). For an on-device run, stage a minimal project
+around `tests/bench_android/` + `tests/vanilla_cmp/`, export with Godot
+4.8 Android templates (arm64-v8a), `adb install`, launch and collect
+`adb logcat` `[BENCH]` lines (see the scene header for details).
+
 ## Running the examples & tests
 
 Open this repo as a Godot project (4.8, Forward+) and run a scene, or
@@ -63,6 +70,7 @@ from the shell (import once first so `PhosWorld2D`/`PhosView` register):
 | Minimal custom level from GDScript | `examples/custom_level_api/` |
 | Stress presets (keys 1/2/3) | `examples/stress_test/` |
 | Vanilla comparison baseline | `tests/vanilla_cmp/` |
+| On-device Android bench (export APK, run, read `[BENCH]` logcat lines) | `tests/bench_android/` |
 
 Showcase automation env vars: `PHOS_BENCH_MODE=0|1`,
 `PHOS_BENCH_FLAGS=0|8|16|32|64`, `PHOS_PAUSED=1`,

@@ -8,6 +8,15 @@ always tied to the hardware they were measured on (see README).
 - Removed GitHub Actions workflows (`.github/workflows/`) — builds/tests/
   releases are manual via `build/build_linux.sh`, `tests/smoke_test.sh`,
   `tools/bench.sh`, `tools/package_release.sh` (see CONTRIBUTING).
+- Android arm64 **built and verified on device** (Galaxy SM-A165F,
+  Mali-G57 MC2, Android 17): `libphos2d.android.arm64.so` links `-lm` now
+  (without it: `dlopen failed: cannot locate symbol "log2"`). Phone bench
+  via new `tests/bench_android/` sequential runner — vanilla PCF13 9.6 FPS
+  vs Phos2D mode=0 29.7 / mode=1 30.0 / 64-hero stress 22.6 FPS.
+- Exported-build GDScript fix: `phos_view.gd` and the examples no longer
+  reference the `PhosWorld2D` class name at parse time (Node2D-typed
+  export + untyped handle, local constant mirrors) — exported games
+  without an editor class cache parse cleanly.
 - Expanded vanilla comparison matrix (`tests/vanilla_cmp/` env knobs
   `PHOS_VANILLA_FILTER=off|none|pcf5|pcf13`, `PHOS_VANILLA_LIGHTS`,
   `PHOS_VANILLA_CRATES`; deterministic seeded layout) and Phos2D ablation

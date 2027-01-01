@@ -92,6 +92,30 @@ Mesa 26.3.3, Godot 4.8.stable, **окно 1920×1080, vsync выкл.**, све�
 | Phos2D mode=0, GI OFF (ablation) | 111 | RC GI стоит ≈1.2 ms |
 | Phos2D mode=0, polar OFF (ablation) | 159 | аналитические тени + затенённый direct ≈4 ms |
 
+### На Android (проверено на устройстве)
+
+Samsung Galaxy SM-A165F (MediaTek MT6789 / Helio G99, **Mali-G57 MC2**,
+Android 17, Vulkan 1.3.303, `SLM=32KB`, tier `BALANCED_IGPU`, все
+storage-форматы поддерживаются), ландшафтный viewport 1560×720
+(expand-stretch), световые буферы Phos2D — 1280×720. Один последовательный
+прогон через `tests/bench_android/` (9 с на сценарий, сэмплы кадров
+2–8 с, порядок от холодных к горячим; поздние сценарии уже могут
+чувствовать троттлинг). Средний FPS ниже `1000/GPU`: мобильный
+презентационный путь (композитор, пейсинг 90 Гц) стоит дороже сырых
+GPU-таймстемпов.
+
+| Сценарий | ср. FPS | p1% low | GPU tot | CPU pack |
+|---|---:|---:|---:|---:|
+| Vanilla PCF13, 11 ламп | 9.6 | 9.4 | n/a | – |
+| Vanilla PCF5, 11 ламп | 13.5 | 13.5 | n/a | – |
+| Vanilla PCF13, 64 лампы | 9.2 | 8.7 | n/a | – |
+| Phos2D mode=0 (11 hero + GI + стекло) | **29.7** | 22.5 | 13.82 ms | 0.29 ms |
+| Phos2D mode=1 (+2000 искр) | **30.0** | 30.0 | 13.10 ms | 0.48 ms |
+| Phos2D stress (64 hero + 256 dyn + 2000 искр) | **22.6** | 22.0 | 31.71 ms | 2.38 ms |
+| Phos2D paused | – | – | (stale) | **0.003 ms** |
+
+![Phos2D mode=1 на Android (Mali-G57)](docs/media/android_phos_mode1.png)
+
 Микро-разбивка прямого света (`PHOS_BENCH_FLAGS`, GPU `dir`, мс):
 write-only **0.46** → flat без теней **1.25** → 1-tap hard **2.94** →
 без стекла **3.64** → полная CDF Боулинга + PCF-фолбэк **4.49**.
@@ -191,7 +215,7 @@ Android (arm64): `ANDROID_NDK_HOME=... ./build/build_android.sh`.
 |---|---|
 | Linux x86_64 | **Собран и проверен** (эта машина, Godot 4.8, Intel HD 530) |
 | Windows x86_64 | DLL в релизном zip, собран MinGW-w64 GCC, проверены линк и экспорты; **запуск на Windows-железе ещё не тестировался** |
-| Android arm64 | Скрипт сборки готов (`build/build_android.sh`); **здесь не собирался** (на машине нет NDK) |
+| Android arm64 | **Собран и проверен на устройстве** (Galaxy SM-A165F / Mali-G57; бенч выше). Бинарник включён в релизный zip |
 
 ## Примеры и тесты
 

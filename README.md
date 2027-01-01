@@ -90,6 +90,29 @@ Vanilla-vs-Phos2D matrix (same run; env knobs in `tests/vanilla_cmp/`):
 | Phos2D mode=0, GI OFF ablation | 111 | RC GI costs ≈1.2 ms |
 | Phos2D mode=0, polar OFF ablation | 159 | analytical shadows + shadowed direct ≈4 ms |
 
+### On Android (verified on device)
+
+Samsung Galaxy SM-A165F (MediaTek MT6789 / Helio G99, **Mali-G57 MC2**,
+Android 17, Vulkan 1.3.303, `SLM=32KB`, tier `BALANCED_IGPU`, all storage
+formats supported), landscape viewport 1560×720 (expand stretch),
+Phos2D light buffers 1280×720. Single sequential run via
+`tests/bench_android/` (9 s per scenario, frame samples from 2–8 s,
+cool→hot order; later scenarios may already feel thermal limits).
+Average FPS is below `1000/GPU` here: mobile presentation/compositor
+pacing costs extra vs the raw GPU timestamps quoted.
+
+| Scenario | avg FPS | p1% low | GPU tot | CPU pack |
+|---|---:|---:|---:|---:|
+| Vanilla PCF13, 11 lights | 9.6 | 9.4 | n/a | – |
+| Vanilla PCF5, 11 lights | 13.5 | 13.5 | n/a | – |
+| Vanilla PCF13, 64 lights | 9.2 | 8.7 | n/a | – |
+| Phos2D mode=0 (11 hero + GI + glass) | **29.7** | 22.5 | 13.82 ms | 0.29 ms |
+| Phos2D mode=1 (+2000 sparks) | **30.0** | 30.0 | 13.10 ms | 0.48 ms |
+| Phos2D stress (64 hero + 256 dyn + 2000 sparks) | **22.6** | 22.0 | 31.71 ms | 2.38 ms |
+| Phos2D paused | – | – | (stale) | **0.003 ms** |
+
+![Phos2D mode=1 on Android (Mali-G57)](docs/media/android_phos_mode1.png)
+
 Direct-light micro-breakdown (`PHOS_BENCH_FLAGS`, GPU `dir` ms):
 write-only **0.46** → flat unshadowed **1.25** → 1-tap hard **2.94** →
 no-glass **3.64** → full Bowling CDF + PCF fallback **4.49**.
@@ -188,7 +211,7 @@ Release zip: `./tools/package_release.sh 0.1.0`. Details: [CONTRIBUTING](CONTRIB
 |---|---|
 | Linux x86_64 | **Built & verified** (this machine, Godot 4.8, Intel HD 530) |
 | Windows x86_64 | DLL in the release zip, built with MinGW-w64 GCC and link-/export-verified; **runtime on Windows hardware not yet tested** |
-| Android arm64 | Build script ready (`build/build_android.sh`); **not built/tested here** (no NDK on this machine) |
+| Android arm64 | **Built & verified on device** (Galaxy SM-A165F / Mali-G57; see bench above). Binary is included in the release zip |
 
 ## Examples & tests
 
