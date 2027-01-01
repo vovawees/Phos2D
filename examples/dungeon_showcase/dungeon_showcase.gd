@@ -8,7 +8,8 @@ extends Node
 ##
 ## Automation env vars (used by tests/smoke_test.sh, tools/bench.sh and the
 ## screenshot tool): PHOS_PAUSED=1, PHOS_SCREENSHOT=<png path>,
-## PHOS_SHOT_VIEW=<0..9>, PHOS_SHOT_TONEMAP=<0..3>.
+## PHOS_SHOT_VIEW=<0..9>, PHOS_SHOT_TONEMAP=<0..3>,
+## PHOS_GI_ENABLED/PHOS_POLAR_ENABLED/PHOS_DIRECT_ENABLED=0|1 (ablation).
 
 @onready var world: PhosWorld2D = $PhosWorld2D
 @onready var preview: TextureRect = $TextureRect
@@ -40,6 +41,12 @@ func _ready() -> void:
 	if world.get_mode() == 1:
 		world.view_mode = 1
 	# Automation hooks (smoke test / bench / screenshots).
+	if OS.get_environment("PHOS_GI_ENABLED") != "":
+		world.gi_enabled = OS.get_environment("PHOS_GI_ENABLED") == "1"
+	if OS.get_environment("PHOS_POLAR_ENABLED") != "":
+		world.polar_enabled = OS.get_environment("PHOS_POLAR_ENABLED") == "1"
+	if OS.get_environment("PHOS_DIRECT_ENABLED") != "":
+		world.direct_enabled = OS.get_environment("PHOS_DIRECT_ENABLED") == "1"
 	if OS.get_environment("PHOS_PAUSED") == "1":
 		world.paused = true
 	if OS.get_environment("PHOS_SHOT_VIEW") != "":

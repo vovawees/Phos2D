@@ -7,7 +7,6 @@
 [![Vulkan](https://img.shields.io/badge/Vulkan-1.0%20Core%20%2F%20GLSL%20450-8a2be2.svg)](#)
 [![C23](https://img.shields.io/badge/C23-unity%20build-555555.svg)](#build-from-source)
 [![Release](https://img.shields.io/github/v/release/vovawees/Phos2D)](https://github.com/vovawees/Phos2D/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/vovawees/Phos2D/ci.yml)](https://github.com/vovawees/Phos2D/actions/workflows/ci.yml)
 
 **Real-time 2D lighting for Godot 4.8 — exact analytical polar shadows,
 Beer-Lambert stained glass, and Radiance Cascades GI in a pure-C23
@@ -74,15 +73,27 @@ occluders (`tests/vanilla_cmp/`) — no GI, no glass, no subsurface.
 | Scene | FPS | GPU tot | sdf | gi | pol | dir | CPU pack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Vanilla PointLight2D PCF13 | **22** | n/a | – | – | – | – | – |
-| Phos2D mode=0 (11 hero + 48 dyn + 4 glass + GI + subsurf) | **101** | 6.57 ms | 0.80 | 1.07 | 0.26 | 4.13 | 0.04 ms |
-| Phos2D mode=1 (+2000 sparks) | **99** | 6.63 ms | 0.73 | 1.44 | 0.23 | 4.25 | 0.12 ms |
-| Phos2D max stress (64 hero + 256 dyn + 2000 sparks) | **62.5** | 12.95 ms | 1.51 | 1.25 | 2.18 | 7.58 | 0.14 ms |
-| Phos2D paused idle | 283 | **0.000 ms** | – | – | – | – | **0.001 ms** |
+| Phos2D mode=0 (11 hero + 48 dyn + 4 glass + GI + subsurf) | **100** | 6.38 ms | 0.71 | 1.13 | 0.26 | 4.05 | 0.04 ms |
+| Phos2D mode=1 (+2000 sparks) | **98.5** | 6.68 ms | 0.73 | 1.13 | 0.22 | 4.29 | 0.12 ms |
+| Phos2D max stress (64 hero + 256 dyn + 2000 sparks) | **62** | 12.65 ms | 2.04 | 1.23 | 2.17 | 7.15 | 0.13 ms |
+| Phos2D paused idle | 284 | **0.000 ms** | – | – | – | – | **0.001 ms** |
+
+Vanilla-vs-Phos2D matrix (same run; env knobs in `tests/vanilla_cmp/`):
+
+| Variant | FPS | Notes |
+|---|---:|---|
+| Vanilla shadows **OFF**, 11 lights, 57 occluders | 79 | lower bound — still slower than Phos2D mode=0 with everything on |
+| Vanilla PCF5, 11 lights | 33 | 5-tap filter |
+| Vanilla PCF13, 11 lights | 22 | 13-tap filter |
+| Vanilla PCF13, 32 lights | 17 | scaling |
+| Vanilla PCF13, 64 lights | 16 | vs Phos2D stress (64 hero): **62 FPS** |
+| Phos2D mode=0, GI OFF ablation | 111 | RC GI costs ≈1.2 ms |
+| Phos2D mode=0, polar OFF ablation | 159 | analytical shadows + shadowed direct ≈4 ms |
 
 Direct-light micro-breakdown (`PHOS_BENCH_FLAGS`, GPU `dir` ms):
-write-only **0.48** → flat unshadowed **1.18** → 1-tap hard **3.20** →
-no-glass **3.66** → full Bowling CDF + PCF fallback **4.10**.
-The analytic soft shadow costs +0.90 ms over a hard 1-tap — and replaces
+write-only **0.46** → flat unshadowed **1.25** → 1-tap hard **2.94** →
+no-glass **3.64** → full Bowling CDF + PCF fallback **4.49**.
+The analytic soft shadow costs +1.55 ms over a hard 1-tap — and replaces
 13-tap PCF entirely.
 
 ![Vanilla vs Phos2D](docs/media/vanilla_vs_phos2d.png)

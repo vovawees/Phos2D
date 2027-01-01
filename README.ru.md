@@ -7,7 +7,6 @@
 [![Vulkan](https://img.shields.io/badge/Vulkan-1.0%20Core%20%2F%20GLSL%20450-8a2be2.svg)](#)
 [![C23](https://img.shields.io/badge/C23-unity%20build-555555.svg)](#сборка-из-исходников)
 [![Release](https://img.shields.io/github/v/release/vovawees/Phos2D)](https://github.com/vovawees/Phos2D/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/vovawees/Phos2D/ci.yml)](https://github.com/vovawees/Phos2D/actions/workflows/ci.yml)
 
 **2D-свет в реальном времени для Godot 4.8: точные аналитические полярные
 тени, витражное стекло по Беру–Ламберту и глобальное освещение Radiance
@@ -76,15 +75,27 @@ Mesa 26.3.3, Godot 4.8.stable, **окно 1920×1080, vsync выкл.**, све�
 | Сцена | FPS | GPU tot | sdf | gi | pol | dir | CPU pack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Vanilla PointLight2D PCF13 | **22** | n/a | – | – | – | – | – |
-| Phos2D mode=0 (11 hero + 48 dyn + 4 стекла + GI + subsurf) | **101** | 6.57 ms | 0.80 | 1.07 | 0.26 | 4.13 | 0.04 ms |
-| Phos2D mode=1 (+2000 искр) | **99** | 6.63 ms | 0.73 | 1.44 | 0.23 | 4.25 | 0.12 ms |
-| Phos2D max stress (64 hero + 256 dyn + 2000 искр) | **62.5** | 12.95 ms | 1.51 | 1.25 | 2.18 | 7.58 | 0.14 ms |
-| Phos2D paused (простой) | 283 | **0.000 ms** | – | – | – | – | **0.001 ms** |
+| Phos2D mode=0 (11 hero + 48 dyn + 4 стекла + GI + subsurf) | **100** | 6.38 ms | 0.71 | 1.13 | 0.26 | 4.05 | 0.04 ms |
+| Phos2D mode=1 (+2000 искр) | **98.5** | 6.68 ms | 0.73 | 1.13 | 0.22 | 4.29 | 0.12 ms |
+| Phos2D max stress (64 hero + 256 dyn + 2000 искр) | **62** | 12.65 ms | 2.04 | 1.23 | 2.17 | 7.15 | 0.13 ms |
+| Phos2D paused (простой) | 284 | **0.000 ms** | – | – | – | – | **0.001 ms** |
+
+Матрица Vanilla vs Phos2D (тот же прогон; env-ручки в `tests/vanilla_cmp/`):
+
+| Вариант | FPS | Комментарий |
+|---|---:|---|
+| Vanilla, тени **OFF**, 11 ламп, 57 окклюдеров | 79 | нижняя граница — всё равно медленнее Phos2D mode=0 со всем включённым |
+| Vanilla PCF5, 11 ламп | 33 | 5-tap фильтр |
+| Vanilla PCF13, 11 ламп | 22 | 13-tap фильтр |
+| Vanilla PCF13, 32 лампы | 17 | масштабирование |
+| Vanilla PCF13, 64 лампы | 16 | против stress-пресета Phos2D (64 hero): **62 FPS** |
+| Phos2D mode=0, GI OFF (ablation) | 111 | RC GI стоит ≈1.2 ms |
+| Phos2D mode=0, polar OFF (ablation) | 159 | аналитические тени + затенённый direct ≈4 ms |
 
 Микро-разбивка прямого света (`PHOS_BENCH_FLAGS`, GPU `dir`, мс):
-write-only **0.48** → flat без теней **1.18** → 1-tap hard **3.20** →
-без стекла **3.66** → полная CDF Боулинга + PCF-фолбэк **4.10**.
-Аналитическая мягкая тень стоит +0.90 ms против жёсткой 1-tap — и полностью
+write-only **0.46** → flat без теней **1.25** → 1-tap hard **2.94** →
+без стекла **3.64** → полная CDF Боулинга + PCF-фолбэк **4.49**.
+Аналитическая мягкая тень стоит +1.55 ms против жёсткой 1-tap — и полностью
 заменяет 13-tap PCF.
 
 ![Vanilla против Phos2D](docs/media/vanilla_vs_phos2d.png)

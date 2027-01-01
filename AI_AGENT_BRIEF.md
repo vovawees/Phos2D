@@ -190,11 +190,13 @@ func _ready() -> void:
 | Scene | FPS | GPU tot | `sdf` | `gi` | `pol` | `dir` | CPU |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Vanilla `PointLight2D` PCF13 (11 lights, 57 occluders) | **22** (`45.45 ms`) | n/a | — | — | — | — | — |
-| Phos2D `mode=0` (11 hero + 48 dyn + 4 glass + GI + subsurf) | **101** (`9.90 ms`) | 6.57 | 0.80 | 1.07 | 0.26 | 4.13 | 0.04 |
-| Phos2D `mode=1` (+ 2000 sparks) | **99** (`10.10 ms`) | 6.63 | 0.73 | 1.44 | 0.23 | 4.25 | 0.12 |
-| Phos2D stress (64 hero + 256 dyn + 2000 sparks) | **62.5** (`16.00 ms`) | 12.95 | 1.51 | 1.25 | 2.18 | 7.58 | 0.14 |
-| Paused idle | 283 | 0.00 | — | — | — | — | 0.00 |
-| `dir` flags: `64` write-only / `16` flat / `8` 1-tap / `32` no-glass / `0` full | — | 2.50 / 3.96 / 5.68 / 5.99 / 6.72 | — | — | — | 0.48 / 1.18 / 3.20 / 3.66 / 4.10 | — |
+| Phos2D `mode=0` (11 hero + 48 dyn + 4 glass + GI + subsurf) | **100** (`10.00 ms`) | 6.38 | 0.71 | 1.13 | 0.26 | 4.05 | 0.04 |
+| Phos2D `mode=1` (+ 2000 sparks) | **98.5** (`10.15 ms`) | 6.68 | 0.73 | 1.13 | 0.22 | 4.29 | 0.12 |
+| Phos2D stress (64 hero + 256 dyn + 2000 sparks) | **62** (`16.13 ms`) | 12.65 | 2.04 | 1.23 | 2.17 | 7.15 | 0.13 |
+| Paused idle | 284 | 0.00 | — | — | — | — | 0.00 |
+| `dir` flags: `64` write-only / `16` flat / `8` 1-tap / `32` no-glass / `0` full | — | 2.68 / 3.44 / 5.13 / 6.12 / 6.41 | — | — | — | 0.46 / 1.25 / 2.94 / 3.64 / 4.49 | — |
+| Vanilla matrix: shadows OFF / PCF5 / PCF13×32 / PCF13×64 (11 lights, 57 occ) | **79 / 33 / 17 / 16** | n/a | — | — | — | — | — |
+| Phos2D ablation: GI OFF / polar OFF (mode=0) | **111 / 159** | 5.21 / 2.39 | — | — | — | — | — |
 
 ### Historical optimization series (M14 → P12)
 

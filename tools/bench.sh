@@ -7,6 +7,8 @@
 #   * Phos2D max stress: 64 hero + 256 dyn + 2000 sparks (examples/stress_test preset 3)
 #   * Phos2D direct-light micro-breakdown via PHOS_BENCH_FLAGS=0/8/16/32/64
 #   * Phos2D paused idle (PHOS_PAUSED=1)
+#   * Vanilla vs Phos2D matrix: vanilla shadow filter off/pcf5/pcf13,
+#     vanilla light-count scaling 32/64, Phos2D ablation (GI off, polar off)
 #
 # Prints a Markdown table and saves it to dist/bench-<timestamp>.md.
 # Godot binary: $GODOT_BIN, else `godot4`/`godot` on PATH.
@@ -92,6 +94,22 @@ echo "== phos stress preset 3 (64 hero + 256 dyn + 2000 sparks) ==" >&2
 PHOS_STRESS_PRESET=3 run_godot "$BENCH_SECS" "$TMP/stress.log" "$STRESS"
 IFS=$'\t' read -r S_FPS S_MS S_TOT S_SDF S_GI S_POL S_DIR S_CPU <<< "$(parse_phos "$TMP/stress.log")"
 
+echo "== vanilla matrix: filter off / pcf5, lights 32 / 64 ==" >&2
+PHOS_VANILLA_FILTER=off run_godot "$BENCH_SECS" "$TMP/v_off.log" "$VANILLA"
+IFS=$'\t' read -r VOFF_FPS VOFF_MS <<< "$(parse_vanilla "$TMP/v_off.log")"
+PHOS_VANILLA_FILTER=pcf5 run_godot "$BENCH_SECS" "$TMP/v_pcf5.log" "$VANILLA"
+IFS=$'\t' read -r VPCF5_FPS VPCF5_MS <<< "$(parse_vanilla "$TMP/v_pcf5.log")"
+PHOS_VANILLA_FILTER=pcf13 PHOS_VANILLA_LIGHTS=32 run_godot "$BENCH_SECS" "$TMP/v32.log" "$VANILLA"
+IFS=$'\t' read -r V32_FPS V32_MS <<< "$(parse_vanilla "$TMP/v32.log")"
+PHOS_VANILLA_FILTER=pcf13 PHOS_VANILLA_LIGHTS=64 run_godot "$BENCH_SECS" "$TMP/v64.log" "$VANILLA"
+IFS=$'\t' read -r V64_FPS V64_MS <<< "$(parse_vanilla "$TMP/v64.log")"
+
+echo "== phos ablation: GI off / polar off (mode=0) ==" >&2
+PHOS_BENCH_MODE=0 PHOS_GI_ENABLED=0 run_godot "$FLAGS_SECS" "$TMP/nogi.log" "$DUNGEON"
+IFS=$'\t' read -r NG_FPS NG_MS NG_TOT _s _g _p _d NG_CPU <<< "$(parse_phos "$TMP/nogi.log")"
+PHOS_BENCH_MODE=0 PHOS_POLAR_ENABLED=0 run_godot "$FLAGS_SECS" "$TMP/nopol.log" "$DUNGEON"
+IFS=$'\t' read -r NP_FPS NP_MS NP_TOT _s2 _g2 _p2 _d2 NP_CPU <<< "$(parse_phos "$TMP/nopol.log")"
+
 echo "== phos micro-breakdown PHOS_BENCH_FLAGS ==" >&2
 declare -A FLAG_TOT FLAG_DIR
 for fl in 0 8 16 32 64; do
@@ -122,6 +140,18 @@ echo "| Phos2D mode=0 — 11 hero + 48 dyn + 4 glass + GI + subsurf | $M0_FPS | 
 echo "| Phos2D mode=1 — 11 hero + 2000 sparks + 48 dyn + 4 glass + GI | $M1_FPS | $M1_MS | $M1_TOT | $M1_SDF | $M1_GI | $M1_POL | $M1_DIR | $M1_CPU |"
 echo "| Phos2D stress — 64 hero + 256 dyn + 2000 sparks | $S_FPS | $S_MS | $S_TOT | $S_SDF | $S_GI | $S_POL | $S_DIR | $S_CPU |"
 echo "| Phos2D paused idle | $P_FPS | n/a | $P_TOT | n/a | n/a | n/a | n/a | $P_CPU |"
+echo
+echo "Vanilla vs Phos2D matrix (same scenes/configs as above unless noted):"
+echo
+echo "| Variant | FPS | Frame ms | GPU tot ms | Notes |"
+echo "|---|---:|---:|---:|---|"
+echo "| Vanilla shadows OFF, 11 lights, 57 occluders | $VOFF_FPS | $VOFF_MS | n/a | lower bound: no shadow cost at all |"
+echo "| Vanilla PCF5, 11 lights, 57 occluders | $VPCF5_FPS | $VPCF5_MS | n/a | 5-tap filter |"
+echo "| Vanilla PCF13, 11 lights, 57 occluders | $V_FPS | $V_MS | n/a | 13-tap filter (main table) |"
+echo "| Vanilla PCF13, 32 lights, 57 occluders | $V32_FPS | $V32_MS | n/a | light-count scaling |"
+echo "| Vanilla PCF13, 64 lights, 57 occluders | $V64_FPS | $V64_MS | n/a | vs Phos2D stress 64 hero below |"
+echo "| Phos2D mode=0, GI OFF ablation | $NG_FPS | $NG_MS | $NG_TOT | direct+glass only, no RC GI |"
+echo "| Phos2D mode=0, polar OFF ablation | $NP_FPS | $NP_MS | $NP_TOT | no analytical shadows |"
 echo
 echo "Direct-light micro-breakdown (\`PHOS_BENCH_FLAGS\`, mode=0, GPU ms):"
 echo

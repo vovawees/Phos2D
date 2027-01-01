@@ -3,6 +3,18 @@
 All notable changes to Phos2D. Dates are release dates; benchmark numbers are
 always tied to the hardware they were measured on (see README).
 
+## Unreleased
+
+- Removed GitHub Actions workflows (`.github/workflows/`) — builds/tests/
+  releases are manual via `build/build_linux.sh`, `tests/smoke_test.sh`,
+  `tools/bench.sh`, `tools/package_release.sh` (see CONTRIBUTING).
+- Expanded vanilla comparison matrix (`tests/vanilla_cmp/` env knobs
+  `PHOS_VANILLA_FILTER=off|none|pcf5|pcf13`, `PHOS_VANILLA_LIGHTS`,
+  `PHOS_VANILLA_CRATES`; deterministic seeded layout) and Phos2D ablation
+  rows (GI off / polar off) in `tools/bench.sh`. Fresh numbers (same iGPU):
+  vanilla shadows-off 79 FPS / PCF5 33 / PCF13 22 / PCF13×64 lights 16 FPS
+  vs Phos2D mode=0 100 FPS and 64-hero stress 62 FPS.
+
 ## v0.1.0 — 2027-01-01
 
 First public release: a drag-and-drop `addons/phos2d/` for Godot 4.8
